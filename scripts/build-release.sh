@@ -24,7 +24,7 @@ case "$("$tinygo" version)" in
 *) echo "TinyGo $TINYGO_VERSION is required, found: $("$tinygo" version)" >&2; exit 1 ;;
 esac
 case "$("$WASMOPT" --version)" in
-"wasm-opt version $WASMOPT_VERSION "*) ;;
+"wasm-opt version $WASMOPT_VERSION" | "wasm-opt version $WASMOPT_VERSION "*) ;;
 *) echo "wasm-opt version $WASMOPT_VERSION is required, found: $("$WASMOPT" --version)" >&2; exit 1 ;;
 esac
 
