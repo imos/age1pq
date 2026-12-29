@@ -80,8 +80,9 @@ for (const target of targets) {
     for (const [file, armor] of [[small, false], [big, false], [big, true]]) {
       await page.setChecked('#enc-armor', armor);
       const enc = await runFile('enc', file);
-      const dec = sh(cli, ['-d', '-i', keyFile, enc]);
-      check(sha(dec) === sha(readFileSync(file)), `${label}: page encrypt ${path.basename(file)} armor=${armor} -> CLI decrypt`);
+      const decPath = enc + '.dec';
+      sh(cli, ['-d', '-i', keyFile, '-o', decPath, enc]);
+      check(sha(readFileSync(decPath)) === sha(readFileSync(file)), `${label}: page encrypt ${path.basename(file)} armor=${armor} -> CLI decrypt`);
     }
 
     // CLI (and age, rage) encrypt, browser decrypts.
