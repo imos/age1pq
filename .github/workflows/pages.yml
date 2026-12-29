@@ -2,9 +2,11 @@ name: pages
 
 # Publishes the web page to GitHub Pages (https://imoz.jp/age1pq/).
 # Requires Pages to be enabled with "GitHub Actions" as the source.
+# A release is created with GITHUB_TOKEN, which does not trigger other
+# workflows, so this runs on the same tag push as the release workflow.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +34,7 @@ jobs:
         run: scripts/install-ci-tools.sh "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Build the page
         env:
-          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || format('0.0.0-{0}', github.sha) }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-{0}', github.sha) }}
         run: |
           scripts/build-release.sh "$VERSION" dist
           mkdir site
