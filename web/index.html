@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<title>age1pq</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header>
+<h1>age1pq</h1>
+<p>Encrypt and decrypt files with post-quantum <a href="https://age-encryption.org/">age</a> keys (ML-KEM-768 + X25519).
+Everything happens in this page: keys and files never leave your browser, and the page is not allowed to make network requests.
+Files are compatible with <code>age</code> v1.4.0+ and <code>rage</code> v0.13.0+.</p>
+<p id="status" role="status">Loading…</p>
+</header>
+
+<main>
+<section>
+<h2>1. Generate a key</h2>
+<button type="button" id="keygen" disabled>Generate key</button>
+<div id="keygen-out" hidden>
+<label>Public key (share this; others encrypt to it)
+<textarea id="keygen-public" rows="3" readonly></textarea></label>
+<label>Secret key file (keep this safe; needed to decrypt)
+<textarea id="keygen-secret" rows="5" readonly></textarea></label>
+<button type="button" id="keygen-save">Save secret key file</button>
+</div>
+</section>
+
+<section>
+<h2>2. Encrypt</h2>
+<label>Recipients: one <code>age1pq1…</code> public key per line
+<textarea id="enc-recipients" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+<fieldset>
+<legend>Input</legend>
+<label><input type="radio" name="enc-mode" value="file" checked> File</label>
+<label><input type="radio" name="enc-mode" value="text"> Text</label>
+<div id="enc-file-box"><input type="file" id="enc-file"></div>
+<div id="enc-text-box" hidden><textarea id="enc-text" rows="5" spellcheck="false"></textarea></div>
+<label id="enc-armor-box"><input type="checkbox" id="enc-armor"> ASCII armor (PEM-like text output)</label>
+</fieldset>
+<button type="button" id="enc-go" disabled>Encrypt</button>
+<progress id="enc-progress" max="1" value="0" hidden></progress>
+<p class="msg" id="enc-msg"></p>
+<div id="enc-text-out-box" hidden><textarea id="enc-text-out" rows="8" readonly></textarea></div>
+</section>
+
+<section>
+<h2>3. Decrypt</h2>
+<label>Secret key file contents (<code>AGE-SECRET-KEY-PQ-1…</code>)
+<textarea id="dec-identities" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+<label class="inline">or load a key file: <input type="file" id="dec-identity-file"></label>
+<fieldset>
+<legend>Input</legend>
+<label><input type="radio" name="dec-mode" value="file" checked> File</label>
+<label><input type="radio" name="dec-mode" value="text"> Armored text</label>
+<div id="dec-file-box"><input type="file" id="dec-file"></div>
+<div id="dec-text-box" hidden><textarea id="dec-text" rows="5" spellcheck="false"></textarea></div>
+</fieldset>
+<button type="button" id="dec-go" disabled>Decrypt</button>
+<progress id="dec-progress" max="1" value="0" hidden></progress>
+<p class="msg" id="dec-msg"></p>
+<div id="dec-text-out-box" hidden><textarea id="dec-text-out" rows="8" readonly></textarea></div>
+</section>
+</main>
+
+<footer>
+<p>age1pq {{VERSION}} — a thin wrapper around <a href="https://filippo.io/age">filippo.io/age</a>, compiled to WebAssembly.
+Source: <a href="https://github.com/imos/age1pq">github.com/imos/age1pq</a>.
+You can save this page and open it offline; it is a single self-contained file.</p>
+<details><summary>Licenses</summary>
+<p>age1pq itself is released under the BSD Zero Clause License (0BSD). It is provided "as is", without warranty of any kind.
+This page also contains the following third-party software:</p>
+<pre id="licenses">{{LICENSES}}</pre>
+</details>
+</footer>
+<script type="application/octet-stream" id="age1pq-wasm">{{WASM}}</script>
+<script>{{WASM_EXEC}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

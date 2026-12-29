@@ -1,0 +1,54 @@
+name: pages
+
+# Publishes the web page to GitHub Pages (https://imoz.jp/age1pq/).
+# Requires Pages to be enabled with "GitHub Actions" as the source.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=vendor
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.5"
+          cache: false
+      - name: Build the page
+        env:
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || format('0.0.0-{0}', github.sha) }}
+        run: |
+          scripts/build-release.sh "$VERSION" dist
+          mkdir site
+          cp "dist/age1pq-$VERSION.html" site/index.html
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

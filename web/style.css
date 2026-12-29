@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; --fg: #222; --bg: #fff; --muted: #666; --line: #ccc; --err: #b00020; --ok: #1b5e20; }
+@media (prefers-color-scheme: dark) { :root { --fg: #ddd; --bg: #161616; --muted: #999; --line: #444; --err: #ff6b6b; --ok: #81c784; } }
+body { font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 46rem; margin: 0 auto; padding: 1rem; }
+h1 { margin-bottom: 0.25rem; }
+section { border-top: 1px solid var(--line); padding: 0.5rem 0 1rem; }
+label { display: block; margin: 0.5rem 0; }
+label.inline, fieldset label { display: inline-block; margin-right: 1rem; }
+#enc-armor-box { display: block; }
+textarea { width: 100%; box-sizing: border-box; font: 13px/1.4 ui-monospace, monospace; word-break: break-all; }
+fieldset { border: 1px solid var(--line); margin: 0.5rem 0; }
+button { font: inherit; padding: 0.3rem 1rem; margin: 0.25rem 0; }
+progress { width: 100%; }
+.msg { min-height: 1.5em; margin: 0.25rem 0; }
+.err { color: var(--err); }
+.ok { color: var(--ok); }
+footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; margin-top: 1rem; }
+footer pre { white-space: pre-wrap; font-size: 12px; max-height: 20rem; overflow: auto; }
+code { font-family: ui-monospace, monospace; }

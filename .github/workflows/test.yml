@@ -1,0 +1,62 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=vendor
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.5"
+          cache: false
+
+      - name: Check formatting, vendor and go.mod
+        run: |
+          test -z "$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))"
+          go mod tidy -diff
+          GOFLAGS= go mod vendor && git diff --exit-code -- vendor
+
+      - name: Vet
+        run: |
+          go vet ./...
+          GOOS=js GOARCH=wasm go vet ./cmd/age1pq-wasm ./internal/...
+
+      - name: Unit tests and CCTV vectors
+        run: go test ./...
+
+      - name: CCTV vectors under WebAssembly (Node.js)
+        run: PATH="$PATH:$(go env GOROOT)/lib/wasm" GOOS=js GOARCH=wasm go test ./internal/core
+
+      - name: Install age v1.4.0 and rage v0.13.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/interop" && cd "$RUNNER_TEMP/interop"
+          curl -fsSLO https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          curl -fsSLO https://github.com/str4d/rage/releases/download/v0.13.0/rage-v0.13.0-x86_64-linux.tar.gz
+          sha256sum -c <<'SUMS'
+          63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age-v1.4.0-linux-amd64.tar.gz
+          b1b17f1be957953f92540527cbf1deca282a58cba780221d5762483580d4a7af  rage-v0.13.0-x86_64-linux.tar.gz
+          SUMS
+          tar xzf age-v1.4.0-linux-amd64.tar.gz
+          tar xzf rage-v0.13.0-x86_64-linux.tar.gz
+          echo "$RUNNER_TEMP/interop/age" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/interop/rage" >> "$GITHUB_PATH"
+
+      - name: Interoperability with age and rage
+        run: AGE1PQ_INTEROP=1 go test -v -run TestInterop ./cmd/age1pq
+
+      - name: Build all release assets
+        run: scripts/build-release.sh "0.0.0-ci-${GITHUB_SHA::12}" dist
