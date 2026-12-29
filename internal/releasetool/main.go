@@ -1,7 +1,8 @@
 // Command releasetool builds release assets that need more than "go build":
 //
 //	releasetool licenses -o THIRD_PARTY_LICENSES BINARY...
-//	releasetool web -wasm age1pq.wasm -licenses THIRD_PARTY_LICENSES -version V -o age1pq.html
+//	releasetool web -wasm age1pq.wasm -wasm-exec wasm_exec.js -licenses THIRD_PARTY_LICENSES \
+//		[-extra-licenses FILE,...] -build LABEL -version V -o age1pq.html
 //
 // It must be run from the repository root (it reads web/ and vendor/).
 package main
@@ -122,6 +123,9 @@ func web(args []string) {
 	wasmPath := fs.String("wasm", "", "GOOS=js WebAssembly module")
 	licPath := fs.String("licenses", "", "THIRD_PARTY_LICENSES file")
 	version := fs.String("version", "(devel)", "version string")
+	wasmExecPath := fs.String("wasm-exec", "", "wasm_exec.js matching the compiler (default: the one of the Go toolchain)")
+	extra := fs.String("extra-licenses", "", "comma-separated license files appended to -licenses")
+	build := fs.String("build", "Go", "compiler label shown in the page")
 	out := fs.String("o", "", "output file")
 	fs.Parse(args)
 	if *wasmPath == "" || *licPath == "" || *out == "" {
@@ -137,7 +141,18 @@ func web(args []string) {
 	tmpl := read("web/index.html")
 	style := read("web/style.css")
 	script := read("web/app.js")
-	wasmExec := read(filepath.Join(goroot(), "lib", "wasm", "wasm_exec.js"))
+	if *wasmExecPath == "" {
+		*wasmExecPath = filepath.Join(goroot(), "lib", "wasm", "wasm_exec.js")
+	}
+	wasmExec := read(*wasmExecPath)
+	licenses := read(*licPath)
+	for _, f := range strings.Split(*extra, ",") {
+		if f == "" {
+			continue
+		}
+		licenses += "\n================================================================\n" + filepath.Base(f) +
+			"\n================================================================\n\n" + strings.TrimSpace(read(f)) + "\n"
+	}
 	for name, s := range map[string]string{"app.js": script, "wasm_exec.js": wasmExec, "style.css": style} {
 		if strings.Contains(strings.ToLower(s), "</script") || strings.Contains(strings.ToLower(s), "</style") {
 			log.Fatalf("%s contains a closing tag", name)
@@ -160,7 +175,8 @@ func web(args []string) {
 		"{{CSP}}", csp,
 		"{{STYLE}}", style,
 		"{{VERSION}}", html.EscapeString(*version),
-		"{{LICENSES}}", html.EscapeString(read(*licPath)),
+		"{{BUILD}}", html.EscapeString(*build),
+		"{{LICENSES}}", html.EscapeString(licenses),
 		"{{WASM}}", base64.StdEncoding.EncodeToString(gz.Bytes()),
 		"{{WASM_EXEC}}", wasmExec,
 		"{{SCRIPT}}", script,

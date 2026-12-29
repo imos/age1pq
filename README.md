@@ -56,23 +56,38 @@ browser is blocked the first time; download it with `curl`, or run
 
 ## Web page
 
-The web page is published at <https://imoz.jp/age1pq/> and attached to each
-release as `age1pq-VERSION.html`. It can generate keys, and encrypt and
-decrypt files and text. Files are processed in a streaming fashion, so large
+The web page (in Japanese) is published at <https://imoz.jp/age1pq/> and
+attached to each release as `age1pq-VERSION.html`. It can generate keys, and
+encrypt and decrypt files and text. Files are processed in a streaming fashion, so large
 files work; in Chrome and Edge the result is written directly to a file you
 choose, elsewhere it is offered as a download.
 
 The page sets a Content-Security-Policy that forbids all network requests
 (`connect-src 'none'`), and loads nothing from other sites.
 
+The page is compiled with [TinyGo](https://tinygo.org/), which makes it
+about half the size (about 0.9 MB instead of 1.8 MB). Each release also has
+`age1pq-VERSION-go.html`, the same page compiled with the standard Go
+compiler, as a fallback: it uses the same Go code and reads and writes the
+same files.
+
 ## Building
 
-Go 1.26 is required. Dependencies are vendored.
+Dependencies are vendored. The CLI needs Go 1.26.5. The web page also needs
+TinyGo 0.45.0 and `wasm-opt` from binaryen version_134; the build script
+refuses other versions, so that a release can be rebuilt exactly
+(`TINYGO=...` and `WASMOPT=...` point to them if they are not in `PATH`).
 
 ```
 go test ./...
-scripts/build-release.sh VERSION dist   # all release assets
+tinygo test -target wasm ./internal/core   # CCTV vectors under TinyGo
+scripts/build-release.sh VERSION dist      # all release assets
 ```
+
+To decrypt old files in the future, any of these is enough: the CLI binaries
+and both web pages of a release are self-contained, and the source archive
+contains all Go dependencies. The standard Go page needs only Go to rebuild,
+so it stays available even if TinyGo can no longer build this code.
 
 Tests include all 147 [CCTV](https://github.com/C2SP/CCTV/tree/main/age)
 age test vectors (also under WebAssembly with Node.js:
@@ -87,4 +102,6 @@ speed benchmark page; neither runs in CI.
 age1pq is released under the [BSD Zero Clause License](LICENSE) (0BSD),
 without warranty of any kind. The binaries and the web page also contain Go
 and the dependencies listed in `THIRD_PARTY_LICENSES` (BSD-3-Clause), whose
-license texts are included with every release asset.
+license texts are included with every release asset. The TinyGo page also
+contains parts of TinyGo and wasi-libc; their license texts are in
+`third_party/tinygo/` and in the page itself.

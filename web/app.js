@@ -67,7 +67,7 @@
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
-    a.textContent = 'Save ' + name + ' again';
+    a.textContent = name + ' をもう一度保存';
     a.click();
     return { url, link: a };
   }
@@ -230,37 +230,37 @@
       const recipients = $('enc-recipients').value;
       const textMode = mode('enc-mode') === 'text';
       const file = $('enc-file').files[0];
-      if (!textMode && !file) { setMsg(msg, 'Choose a file to encrypt.', 'err'); return; }
+      if (!textMode && !file) { setMsg(msg, '暗号化するファイルを選んでください。', 'err'); return; }
       try {
         // Check the recipients before asking where to save.
         await age1pq.encrypt({ recipients, read: async () => ({ done: true }), write: () => {} });
-      } catch (e) { setMsg(msg, 'Recipients: ' + e.message, 'err'); return; }
+      } catch (e) { setMsg(msg, '宛先の公開鍵：' + e.message, 'err'); return; }
       await cleanupTemp();
       if (textMode) {
         const sink = memorySink();
         await age1pq.encrypt({ recipients, armor: true, read: bytesReader(new TextEncoder().encode($('enc-text').value)), write: sink.write });
         $('enc-text-out').value = new TextDecoder().decode(await joinParts(sink.parts));
         $('enc-text-out-box').hidden = false;
-        setMsg(msg, 'Encrypted.', 'ok');
+        setMsg(msg, '暗号化しました。', 'ok');
         return;
       }
       const armor = $('enc-armor').checked;
       let sink;
       try { sink = await openSink(file.name + (armor ? '.age.txt' : '.age')); } catch (e) {
-        setMsg(msg, e instanceof Cancelled ? 'Cancelled.' : 'Cannot save: ' + e.message, e instanceof Cancelled ? '' : 'err');
+        setMsg(msg, e instanceof Cancelled ? '取りやめました。' : '保存できません：' + e.message, e instanceof Cancelled ? '' : 'err');
         return;
       }
-      setMsg(msg, 'Encrypting ' + fmtBytes(file.size) + '…');
+      setMsg(msg, fmtBytes(file.size) + 'を暗号化しています…');
       const t0 = performance.now();
       try {
         await age1pq.encrypt({ recipients, armor, read: blobReader(file, progressFn('enc-progress')), write: sink.write });
       } catch (e) {
         await sink.abort();
-        setMsg(msg, 'Encryption failed: ' + e.message, 'err');
+        setMsg(msg, '暗号化に失敗しました：' + e.message, 'err');
         return;
       }
       const link = await sink.close();
-      const m = setMsg(msg, 'Encrypted ' + fmtBytes(file.size) + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. ', 'ok');
+      const m = setMsg(msg, fmtBytes(file.size) + 'を' + ((performance.now() - t0) / 1000).toFixed(1) + '秒で暗号化しました。', 'ok');
       if (link) m.appendChild(link);
     }));
 
@@ -270,40 +270,40 @@
       const identities = $('dec-identities').value;
       const textMode = mode('dec-mode') === 'text';
       const file = $('dec-file').files[0];
-      if (!textMode && !file) { setMsg(msg, 'Choose a file to decrypt.', 'err'); return; }
+      if (!textMode && !file) { setMsg(msg, '復号するファイルを選んでください。', 'err'); return; }
       try {
         await age1pq.recipientsOf(identities);
-      } catch (e) { setMsg(msg, 'Secret key: ' + e.message, 'err'); return; }
+      } catch (e) { setMsg(msg, '秘密鍵：' + e.message, 'err'); return; }
       await cleanupTemp();
       if (textMode) {
         const sink = memorySink();
         try {
           await age1pq.decrypt({ identities, read: bytesReader(new TextEncoder().encode($('dec-text').value)), write: sink.write });
-        } catch (e) { setMsg(msg, 'Decryption failed: ' + e.message, 'err'); return; }
+        } catch (e) { setMsg(msg, '復号に失敗しました：' + e.message, 'err'); return; }
         $('dec-text-out').value = new TextDecoder().decode(await joinParts(sink.parts));
         $('dec-text-out-box').hidden = false;
-        setMsg(msg, 'Decrypted.', 'ok');
+        setMsg(msg, '復号しました。', 'ok');
         return;
       }
       let name = file.name.replace(/\.age(\.txt)?$/, '');
       if (name === file.name || name === '') name = file.name + '.decrypted';
       let sink;
       try { sink = await openSink(name); } catch (e) {
-        setMsg(msg, e instanceof Cancelled ? 'Cancelled.' : 'Cannot save: ' + e.message, e instanceof Cancelled ? '' : 'err');
+        setMsg(msg, e instanceof Cancelled ? '取りやめました。' : '保存できません：' + e.message, e instanceof Cancelled ? '' : 'err');
         return;
       }
-      setMsg(msg, 'Decrypting ' + fmtBytes(file.size) + '…');
+      setMsg(msg, fmtBytes(file.size) + 'を復号しています…');
       const t0 = performance.now();
       try {
         await age1pq.decrypt({ identities, read: blobReader(file, progressFn('dec-progress')), write: sink.write });
       } catch (e) {
         // Discard any partial output.
         await sink.abort();
-        setMsg(msg, 'Decryption failed: ' + e.message, 'err');
+        setMsg(msg, '復号に失敗しました：' + e.message, 'err');
         return;
       }
       const link = await sink.close();
-      const m = setMsg(msg, 'Decrypted ' + fmtBytes(file.size) + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. ', 'ok');
+      const m = setMsg(msg, fmtBytes(file.size) + 'を' + ((performance.now() - t0) / 1000).toFixed(1) + '秒で復号しました。', 'ok');
       if (link) m.appendChild(link);
     }));
   }
@@ -314,10 +314,10 @@
       await removeStaleTemp();
       await loadWasm();
       for (const b of ['keygen', 'enc-go', 'dec-go']) $(b).disabled = false;
-      setStatus('Ready. Nothing you enter here is sent anywhere.', 'ok');
+      setStatus('準備ができました。', 'ok');
       document.body.dataset.ready = '1';
     } catch (e) {
-      setStatus('Failed to start: ' + e.message, 'err');
+      setStatus('起動に失敗しました：' + e.message, 'err');
     }
   })();
 })();

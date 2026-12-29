@@ -25,8 +25,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 	for _, size := range []int{0, 1, 64 << 10, 64<<10 + 1, 300 << 10} {
 		for _, armored := range []bool{false, true} {
-			plain := make([]byte, size)
-			rand.Read(plain)
+			plain := randomBytes(size)
 			var enc bytes.Buffer
 			if err := Encrypt(&enc, bytes.NewReader(plain), rs, armored); err != nil {
 				t.Fatal(err)
@@ -85,4 +84,15 @@ func TestNoRecipients(t *testing.T) {
 	if err := Encrypt(new(bytes.Buffer), strings.NewReader("x"), nil, false); err == nil {
 		t.Error("encrypted to no recipients")
 	}
+}
+
+// randomBytes reads in small pieces: under TinyGo's WebAssembly runtime, a
+// single crypto/rand read is passed to crypto.getRandomValues as is, which
+// refuses more than 65536 bytes.
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	for i := 0; i < n; i += 32 << 10 {
+		rand.Read(b[i:min(n, i+32<<10)])
+	}
+	return b
 }

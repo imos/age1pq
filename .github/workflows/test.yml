@@ -35,25 +35,17 @@ jobs:
           go vet ./...
           GOOS=js GOARCH=wasm go vet ./cmd/age1pq-wasm ./internal/...
 
+      - name: Install TinyGo, wasm-opt, age and rage (pinned)
+        run: scripts/install-ci-tools.sh "$RUNNER_TEMP/tools" interop >> "$GITHUB_PATH"
+
       - name: Unit tests and CCTV vectors
         run: go test ./...
 
       - name: CCTV vectors under WebAssembly (Node.js)
         run: PATH="$PATH:$(go env GOROOT)/lib/wasm" GOOS=js GOARCH=wasm go test ./internal/core
 
-      - name: Install age v1.4.0 and rage v0.13.0
-        run: |
-          mkdir -p "$RUNNER_TEMP/interop" && cd "$RUNNER_TEMP/interop"
-          curl -fsSLO https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
-          curl -fsSLO https://github.com/str4d/rage/releases/download/v0.13.0/rage-v0.13.0-x86_64-linux.tar.gz
-          sha256sum -c <<'SUMS'
-          63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age-v1.4.0-linux-amd64.tar.gz
-          b1b17f1be957953f92540527cbf1deca282a58cba780221d5762483580d4a7af  rage-v0.13.0-x86_64-linux.tar.gz
-          SUMS
-          tar xzf age-v1.4.0-linux-amd64.tar.gz
-          tar xzf rage-v0.13.0-x86_64-linux.tar.gz
-          echo "$RUNNER_TEMP/interop/age" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/interop/rage" >> "$GITHUB_PATH"
+      - name: CCTV vectors under TinyGo WebAssembly (Node.js)
+        run: tinygo test -target wasm ./internal/core
 
       - name: Interoperability with age and rage
         run: AGE1PQ_INTEROP=1 go test -v -run TestInterop ./cmd/age1pq

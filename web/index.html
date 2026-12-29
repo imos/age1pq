@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,74 +9,84 @@
 <style>{{STYLE}}</style>
 </head>
 <body>
+<main>
 <header>
 <h1>age1pq</h1>
-<p>Encrypt and decrypt files with post-quantum <a href="https://age-encryption.org/">age</a> keys (ML-KEM-768 + X25519).
-Everything happens in this page: keys and files never leave your browser, and the page is not allowed to make network requests.
-Files are compatible with <code>age</code> v1.4.0+ and <code>rage</code> v0.13.0+.</p>
-<p id="status" role="status">Loading…</p>
+<p class="lead">量子計算機への備えのある<a href="https://age-encryption.org/">age</a>の鍵（ML-KEM-768 + X25519）で、ファイルや文章を暗号化・復号します。</p>
+<p class="safe">このページは、鍵もファイルも外へ送信しません。通信そのものを禁じています。保存して、手元で開いて使うこともできます。</p>
+<p id="status" role="status">読み込み中…</p>
 </header>
 
-<main>
-<section>
-<h2>1. Generate a key</h2>
-<button type="button" id="keygen" disabled>Generate key</button>
+<section class="card">
+<h2><span class="num">1</span>鍵を作る</h2>
+<button type="button" id="keygen" disabled>鍵を作る</button>
 <div id="keygen-out" hidden>
-<label>Public key (share this; others encrypt to it)
+<label>公開鍵（暗号化してもらうときに相手へ渡します）
 <textarea id="keygen-public" rows="3" readonly></textarea></label>
-<label>Secret key file (keep this safe; needed to decrypt)
+<label>秘密鍵のファイル（復号に要ります。なくさないよう、安全に保管してください）
 <textarea id="keygen-secret" rows="5" readonly></textarea></label>
-<button type="button" id="keygen-save">Save secret key file</button>
+<button type="button" class="sub" id="keygen-save">秘密鍵をファイルに保存</button>
 </div>
 </section>
 
-<section>
-<h2>2. Encrypt</h2>
-<label>Recipients: one <code>age1pq1…</code> public key per line
+<section class="card">
+<h2><span class="num">2</span>暗号化する</h2>
+<label>宛先の公開鍵（<code>age1pq1…</code>、1行に1つ）
 <textarea id="enc-recipients" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
-<fieldset>
-<legend>Input</legend>
-<label><input type="radio" name="enc-mode" value="file" checked> File</label>
-<label><input type="radio" name="enc-mode" value="text"> Text</label>
-<div id="enc-file-box"><input type="file" id="enc-file"></div>
-<div id="enc-text-box" hidden><textarea id="enc-text" rows="5" spellcheck="false"></textarea></div>
-<label id="enc-armor-box"><input type="checkbox" id="enc-armor"> ASCII armor (PEM-like text output)</label>
-</fieldset>
-<button type="button" id="enc-go" disabled>Encrypt</button>
+<div class="tabs" role="radiogroup">
+<label><input type="radio" name="enc-mode" value="file" checked><span>ファイル</span></label>
+<label><input type="radio" name="enc-mode" value="text"><span>文章</span></label>
+</div>
+<div id="enc-file-box"><input type="file" id="enc-file">
+<label class="check" id="enc-armor-box"><input type="checkbox" id="enc-armor"> 文字だけの形（ASCIIアーマー）で出力する</label></div>
+<div id="enc-text-box" hidden><textarea id="enc-text" rows="5" spellcheck="false" placeholder="暗号化する文章"></textarea></div>
+<button type="button" id="enc-go" disabled>暗号化する</button>
 <progress id="enc-progress" max="1" value="0" hidden></progress>
 <p class="msg" id="enc-msg"></p>
 <div id="enc-text-out-box" hidden><textarea id="enc-text-out" rows="8" readonly></textarea></div>
 </section>
 
-<section>
-<h2>3. Decrypt</h2>
-<label>Secret key file contents (<code>AGE-SECRET-KEY-PQ-1…</code>)
+<section class="card">
+<h2><span class="num">3</span>復号する</h2>
+<label>秘密鍵（<code>AGE-SECRET-KEY-PQ-1…</code>）
 <textarea id="dec-identities" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
-<label class="inline">or load a key file: <input type="file" id="dec-identity-file"></label>
-<fieldset>
-<legend>Input</legend>
-<label><input type="radio" name="dec-mode" value="file" checked> File</label>
-<label><input type="radio" name="dec-mode" value="text"> Armored text</label>
+<label class="file">秘密鍵のファイルから読み込む：<input type="file" id="dec-identity-file"></label>
+<div class="tabs" role="radiogroup">
+<label><input type="radio" name="dec-mode" value="file" checked><span>ファイル</span></label>
+<label><input type="radio" name="dec-mode" value="text"><span>文章（ASCIIアーマー）</span></label>
+</div>
 <div id="dec-file-box"><input type="file" id="dec-file"></div>
-<div id="dec-text-box" hidden><textarea id="dec-text" rows="5" spellcheck="false"></textarea></div>
-</fieldset>
-<button type="button" id="dec-go" disabled>Decrypt</button>
+<div id="dec-text-box" hidden><textarea id="dec-text" rows="5" spellcheck="false" placeholder="-----BEGIN AGE ENCRYPTED FILE-----"></textarea></div>
+<button type="button" id="dec-go" disabled>復号する</button>
 <progress id="dec-progress" max="1" value="0" hidden></progress>
 <p class="msg" id="dec-msg"></p>
 <div id="dec-text-out-box" hidden><textarea id="dec-text-out" rows="8" readonly></textarea></div>
 </section>
-</main>
+
+<section class="help">
+<h2>使い方</h2>
+<ol>
+<li>「鍵を作る」で鍵を作り、秘密鍵をファイルに保存します。公開鍵は、暗号化してもらう相手に渡します。</li>
+<li>暗号化するときは、宛先の公開鍵を入れて、ファイルか文章を選び、「暗号化する」を押します。</li>
+<li>復号するときは、秘密鍵を入れて、暗号化されたファイルか文章を選び、「復号する」を押します。</li>
+</ol>
+<h3>Tips</h3>
+<ul>
+<li>作ったファイルは、ふつうのageのファイルです。<code>age</code> v1.4.0以降と<code>rage</code> v0.13.0以降でも開けます。逆に、それらで作ったファイルもここで開けます。</li>
+<li>大きなファイルも、少しずつ読み書きして処理します。ChromeとEdgeでは保存先を先に選び、そこへ直接書き出します。ほかのブラウザーでは、終わったあとにダウンロードとして保存します。1GiBを超えるファイルは、<a href="https://github.com/imos/age1pq">コマンドライン版</a>が確実です。</li>
+<li>秘密鍵をなくすと、暗号化したファイルは二度と開けません。</li>
+<li>このページは1つのHTMLファイルで、外のものを何も読み込みません。保存すれば、ネットにつながっていなくても使えます。</li>
+</ul>
+</section>
 
 <footer>
-<p>age1pq {{VERSION}} — a thin wrapper around <a href="https://filippo.io/age">filippo.io/age</a>, compiled to WebAssembly.
-Source: <a href="https://github.com/imos/age1pq">github.com/imos/age1pq</a>.
-You can save this page and open it offline; it is a single self-contained file.</p>
-<details><summary>Licenses</summary>
-<p>age1pq itself is released under the BSD Zero Clause License (0BSD). It is provided "as is", without warranty of any kind.
-This page also contains the following third-party software:</p>
+<p>age1pq {{VERSION}}（{{BUILD}}）。<a href="https://filippo.io/age">filippo.io/age</a>をWebAssemblyにしたものです。ソース：<a href="https://github.com/imos/age1pq">github.com/imos/age1pq</a></p>
+<details><summary>ライセンス</summary>
+<p>age1pqは、BSD Zero Clause License（0BSD）で配っています。無保証です。このページには、次のソフトウェアも含まれています。</p>
 <pre id="licenses">{{LICENSES}}</pre>
 </details>
 </footer>
+</main>
 <script type="application/octet-stream" id="age1pq-wasm">{{WASM}}</script>
 <script>{{WASM_EXEC}}</script>
 <script>{{SCRIPT}}</script>

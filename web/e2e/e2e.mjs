@@ -22,6 +22,7 @@ mkdirSync(work, { recursive: true });
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const sh = (bin, args, input) => execFileSync(bin, args, { input, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
 let failures = 0;
+let retries = 0;
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures++; };
 
 // Serve the page like GitHub Pages would.
@@ -36,6 +37,15 @@ const small = path.join(work, 'small.bin');
 writeFileSync(small, randomBytes(1000));
 const big = path.join(work, 'big.bin');
 writeFileSync(big, randomBytes(Number(process.env.BIG_MB || 20) << 20));
+
+// Sizes around the boundaries of age chunks (64 KiB), the page's output
+// buffer (1 MiB) and its input slices (8 MiB).
+const K = 64 << 10, M = 1 << 20;
+const boundaries = [0, 1, K - 1, K, K + 1, 2 * K, M, M + 1, 8 * M - 1, 8 * M, 8 * M + 1].map((n) => {
+  const p = path.join(work, `edge-${n}.bin`);
+  writeFileSync(p, randomBytes(n));
+  return p;
+});
 
 for (const target of targets) {
   const [name, sink] = target.split(':');
@@ -63,11 +73,26 @@ for (const target of targets) {
 
     const runFile = async (prefix, file) => {
       await page.setInputFiles(`#${prefix}-file`, file);
-      const failed = page.waitForFunction((id) => /failed|Cannot/.test(document.getElementById(id).textContent), `${prefix}-msg`, { timeout: 300000 })
+      const failed = page.waitForFunction((id) => /失敗|できません/.test(document.getElementById(id).textContent), `${prefix}-msg`, { timeout: 300000 })
         .then(async () => { throw new Error(await page.textContent(`#${prefix}-msg`)); });
       const dl = page.waitForEvent('download', { timeout: 300000 });
       await page.click(`#${prefix}-go`);
-      const d = await Promise.race([dl, failed]);
+      // Chrome sometimes drops one of many quick automatic downloads; then
+      // the "save again" link in the message (a real click) is used.
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), Number(process.env.STEP_TIMEOUT_MS || 60000)));
+      timeout.catch(() => {});
+      let d;
+      try {
+        d = await Promise.race([dl, failed, timeout]);
+      } catch (e) {
+        if (e.message !== 'timeout') throw e;
+        await page.waitForFunction((id) => /しました/.test(document.getElementById(id).textContent), `${prefix}-msg`, { timeout: 600000 });
+        d = await Promise.race([dl, new Promise((r) => setTimeout(r, 2000))]);
+      }
+      if (!d) {
+        retries++;
+        [d] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click(`#${prefix}-msg a`)]);
+      }
       failed.catch(() => {});
       dl.catch(() => {});
       const _dl = d;
@@ -83,7 +108,30 @@ for (const target of targets) {
       const decPath = enc + '.dec';
       sh(cli, ['-d', '-i', keyFile, '-o', decPath, enc]);
       check(sha(readFileSync(decPath)) === sha(readFileSync(file)), `${label}: page encrypt ${path.basename(file)} armor=${armor} -> CLI decrypt`);
+      for (const [tool, bin] of [['age', process.env.AGE], ['rage', process.env.RAGE]]) {
+        if (!bin) continue;
+        const p = enc + '.' + tool;
+        sh(bin, ['-d', '-i', keyFile, '-o', p, enc]);
+        check(sha(readFileSync(p)) === sha(readFileSync(file)), `${label}: page encrypt ${path.basename(file)} armor=${armor} -> ${tool} decrypt`);
+      }
     }
+
+    // Boundary sizes, both ways.
+    await page.setChecked('#enc-armor', false);
+    await page.fill('#dec-identities', secret);
+    let edgeOK = 0;
+    for (const file of boundaries) {
+      const enc = await runFile('enc', file);
+      const back = enc + '.dec';
+      sh(cli, ['-d', '-i', keyFile, '-o', back, enc]);
+      const cliEnc = file + '.cli.age';
+      sh(cli, ['-r', recipient, '-o', cliEnc, file]);
+      const dec = await runFile('dec', cliEnc);
+      const want = sha(readFileSync(file));
+      if (sha(readFileSync(back)) === want && sha(readFileSync(dec)) === want) edgeOK++;
+      else console.log('     mismatch at ' + path.basename(file));
+    }
+    check(edgeOK === boundaries.length, `${label}: ${edgeOK}/${boundaries.length} boundary sizes round-trip both ways`);
 
     // CLI (and age, rage) encrypt, browser decrypts.
     await page.fill('#dec-identities', secret);
@@ -107,13 +155,13 @@ for (const target of targets) {
     const onDl = () => { downloaded = true; };
     page.on('download', onDl);
     await page.click('#dec-go');
-    await page.waitForFunction(() => /failed/.test(document.getElementById('dec-msg').textContent));
+    await page.waitForFunction(() => /失敗/.test(document.getElementById('dec-msg').textContent));
     await page.waitForTimeout(500);
     page.off('download', onDl);
     check(!downloaded, `${label}: wrong key gives an error and no download (${await page.textContent('#dec-msg')})`);
 
     // Text mode both ways.
-    await page.check('input[name="enc-mode"][value="text"]');
+    await page.click('label:has(> input[name="enc-mode"][value="text"])');
     await page.fill('#enc-recipients', recipient);
     await page.fill('#enc-text', 'こんにちは, age1pq\n');
     await page.click('#enc-go');
@@ -121,7 +169,7 @@ for (const target of targets) {
     const armored = await page.inputValue('#enc-text-out');
     check(sh(cli, ['-d', '-i', keyFile], armored).toString() === 'こんにちは, age1pq\n', `${label}: page text encrypt -> CLI decrypt`);
     const fromCli = sh(cli, ['-a', '-r', recipient], 'from the CLI').toString();
-    await page.check('input[name="dec-mode"][value="text"]');
+    await page.click('label:has(> input[name="dec-mode"][value="text"])');
     await page.fill('#dec-identities', secret);
     await page.fill('#dec-text', fromCli);
     await page.click('#dec-go');
@@ -141,5 +189,6 @@ for (const target of targets) {
   await browser.close();
 }
 server.close();
+console.log(`downloads taken from the save-again link: ${retries}`);
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exitCode = failures ? 1 : 0;

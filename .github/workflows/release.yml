@@ -30,8 +30,12 @@ jobs:
         with:
           go-version: "1.26.5"
           cache: false
+      - name: Install TinyGo and wasm-opt (pinned)
+        run: scripts/install-ci-tools.sh "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Test
-        run: go test ./...
+        run: |
+          go test ./...
+          tinygo test -target wasm ./internal/core
       - name: Build
         env:
           VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
