@@ -45,11 +45,24 @@ With `-i`, specify `-e` to encrypt or `-d` to decrypt. Only one input can
 come from standard input. If you use `-R -` or `-i -`, supply the data in a
 named file. Passphrases, SSH keys and plugins require the official `age` tool.
 
-Check the exit status before using the result. With `-o`, age1pq streams to
-the new file and tries to remove it on failure. When decrypting to standard
-output, it verifies the entire input first, saving a temporary copy of the
-ciphertext for a second pass. This requires temporary space about the size
-of the input. A write error can still interrupt the output.
+### Decrypting large files
+
+For a large file, prefer `age1pq -d -i key.txt -o restored file.age`. This
+writes directly to a new file in one pass without an extra copy. Wait for a
+successful exit before using the result. On failure age1pq tries to remove it.
+
+By default, decryption to standard output verifies the entire input before
+writing any plaintext. It keeps a temporary copy of the ciphertext for a
+second pass, so you need free temporary space about the size of the input.
+A write error can still interrupt the output.
+
+For a pipeline that can discard partial results, use
+`age1pq -d --stream -i key.txt`. It reads standard input in one pass and
+writes verified chunks to standard output without a temporary file. You can
+also give it a file name. **A later failure can leave the receiver with
+incomplete data.** Check age1pq's exit status (in Bash, use
+`set -o pipefail`) and discard the result on failure. Do not stream into a
+command that makes irreversible changes.
 
 ### Keeping files recoverable
 

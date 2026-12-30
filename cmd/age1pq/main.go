@@ -24,6 +24,7 @@ const usage = `Usage:
     age1pq [-e] [-a] [-o OUTPUT] (-r RECIPIENT | -R PATH)... [INPUT]
     age1pq -e [-a] [-o OUTPUT] (-r RECIPIENT | -R PATH | -i PATH)... [INPUT]
     age1pq -d [-o OUTPUT] -i PATH... [INPUT]
+    age1pq -d --stream -i PATH... [INPUT]
     age1pq keygen [-o OUTPUT]
     age1pq keygen -y [-o OUTPUT] [INPUT]
     age1pq version
@@ -31,6 +32,7 @@ const usage = `Usage:
 Options:
     -e, --encrypt               Encrypt the input. Default unless -i is used.
     -d, --decrypt               Decrypt the input to the output.
+        --stream                Decrypt to stdout in one pass. See warning below.
     -o, --output OUTPUT         Write the result to a new file at path OUTPUT.
     -a, --armor                 Encrypt to a PEM encoded format.
     -r, --recipient RECIPIENT   Encrypt to the specified age1pq1... RECIPIENT. Can be repeated.
@@ -41,8 +43,10 @@ INPUT defaults to standard input, and OUTPUT defaults to standard output.
 "-" means standard input or output. Only one of INPUT, -R or -i may read
 standard input, and only once. Existing output files are never overwritten
 by -o. On Unix, decrypted files and secret keys are created with mode 0600.
-Decryption to standard output uses a temporary copy of the ciphertext to
-verify the entire input before releasing any plaintext.
+By default, decryption to standard output uses a temporary copy of the
+ciphertext to verify the entire input before releasing any plaintext.
+With --stream, verified chunks go to stdout without a temporary file.
+A later error can leave a partial result. Discard it if age1pq fails.
 
 Only post-quantum hybrid recipients (age1pq1...) are accepted for
 encryption. Identity files may contain AGE-SECRET-KEY-PQ-1... keys and, for
@@ -74,10 +78,10 @@ func getVersion() string {
 }
 
 type options struct {
-	encrypt, decrypt, armor, help, yflag bool
-	output                               string
-	recipients, recipientFiles, idFiles  []string
-	inputs                               []string
+	encrypt, decrypt, armor, help, yflag, stream bool
+	output                                       string
+	recipients, recipientFiles, idFiles          []string
+	inputs                                       []string
 }
 
 func parseArgs(args []string, allowed string) (*options, error) {
@@ -118,6 +122,9 @@ func parseArgs(args []string, allowed string) (*options, error) {
 		case "-d", "--decrypt":
 			key = "d"
 			o.decrypt = true
+		case "--stream":
+			key = "s"
+			o.stream = true
 		case "-a", "--armor":
 			key = "a"
 			o.armor = true
@@ -151,7 +158,7 @@ func parseArgs(args []string, allowed string) (*options, error) {
 		if !strings.Contains(allowed, key) {
 			return nil, fmt.Errorf("flag %s is not allowed here (see age1pq --help)", name)
 		}
-		if hasVal && strings.Contains("hedaay", key) {
+		if hasVal && strings.Contains("hedasy", key) {
 			return nil, fmt.Errorf("flag %s does not take a value", name)
 		}
 	}
@@ -171,7 +178,7 @@ func run(args []string) error {
 			return nil
 		}
 	}
-	o, err := parseArgs(args, "hedaorRi")
+	o, err := parseArgs(args, "hedaorRis")
 	if err != nil {
 		return err
 	}
@@ -181,6 +188,9 @@ func run(args []string) error {
 	}
 	if o.encrypt && o.decrypt {
 		return errors.New("-e/--encrypt can't be used with -d/--decrypt")
+	}
+	if o.stream && (!o.decrypt || !toStdout(o.output)) {
+		return errors.New("--stream requires -d/--decrypt with standard output")
 	}
 	if len(o.idFiles) > 0 && !o.encrypt && !o.decrypt {
 		return errors.New("-i/--identity requires -e/--encrypt or -d/--decrypt")
@@ -282,8 +292,8 @@ func runDecrypt(o *options) error {
 	}
 	defer in.Close()
 	return withOutput(o.output, 0o600, func(w io.Writer) error {
-		if toStdout(o.output) {
-			return decryptToStdout(w, in, ids)
+		if toStdout(o.output) && !o.stream {
+			return verifyThenDecrypt(w, in, ids)
 		}
 		return core.Decrypt(w, in, ids)
 	})
@@ -292,7 +302,7 @@ func runDecrypt(o *options) error {
 // A pipe can't take back plaintext if a later chunk fails verification.
 // Keep only ciphertext on disk, even for non-seekable or changing inputs.
 // Tee during verification so a wrong key still fails at the header.
-func decryptToStdout(dst io.Writer, src io.Reader, ids []age.Identity) (err error) {
+func verifyThenDecrypt(dst io.Writer, src io.Reader, ids []age.Identity) (err error) {
 	tmp, err := os.CreateTemp("", "age1pq-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temporary file for ciphertext: %w", err)

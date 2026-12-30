@@ -198,6 +198,29 @@ func TestCLI(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "temporary file") || len(got) != 0 {
 			t.Errorf("expected a temporary file error without plaintext, got %d bytes and %v", len(got), err)
 		}
+		if got := runOK(t, enc, bin, "-d", "--stream", "-i", key); !bytes.Equal(got, plain) {
+			t.Error("streaming without temporary storage: plaintext mismatch")
+		}
+		dst := filepath.Join(dir, "direct")
+		runOK(t, enc, bin, "-d", "-i", key, "-o", dst)
+		if !bytes.Equal(readFile(t, dst), plain) {
+			t.Error("file output without temporary storage: plaintext mismatch")
+		}
+	})
+	t.Run("stream requires decryption to stdout", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"-e", "--stream", "-i", key},
+			{"-d", "--stream", "-i", key, "-o", filepath.Join(dir, "unused")},
+			{"-d", "--stream=false", "-i", key},
+			{"keygen", "--stream"},
+		} {
+			if _, err := tryRun(enc, bin, args...); err == nil || !strings.Contains(err.Error(), "--stream") {
+				t.Errorf("%v: expected a --stream usage error, got %v", args, err)
+			}
+		}
+		if got, err := tryRun(enc, bin, "-d", "--stream", "-i", other); err == nil || len(got) != 0 {
+			t.Errorf("wrong identity in streaming mode: got %d bytes and error %v", len(got), err)
+		}
 	})
 
 	// Failures must not leave a partial output file behind.
@@ -248,6 +271,14 @@ func TestTruncatedInput(t *testing.T) {
 			t.Fatal("plaintext mismatch")
 		}
 		truncated := enc[:len(enc)-8]
+		if got := runOK(t, enc, bin, "-d", "--stream", "-i", key, "-o", "-"); !bytes.Equal(got, plain) {
+			t.Fatal("streamed plaintext mismatch")
+		}
+		// Only an explicit --stream may send a prefix on incomplete input.
+		got, err := tryRun(truncated, bin, "-d", "--stream", "-i", key)
+		if err == nil || len(got) == 0 || len(got) >= len(plain) || !bytes.HasPrefix(plain, got) {
+			t.Errorf("truncated stream: got %d bytes and error %v", len(got), err)
+		}
 		path := writeFile(t, dir, "truncated", truncated)
 		out := filepath.Join(dir, "partial")
 		for _, args := range [][]string{{}, {"-o", "-", path}, {"-o", out, path}} {
