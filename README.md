@@ -73,7 +73,7 @@ same files.
 
 ## Building
 
-Dependencies are vendored. The CLI needs Go 1.26.5. The web page also needs
+Dependencies are vendored. The CLI needs Go 1.26.12. The web page also needs
 TinyGo 0.45.0 and `wasm-opt` from binaryen version_134; the build script
 refuses other versions, so that a release can be rebuilt exactly
 (`TINYGO=...` and `WASMOPT=...` point to them if they are not in `PATH`).
