@@ -23,20 +23,47 @@ self-contained copy of everything needed to decrypt.
 
 ## Command line
 
-```
-age1pq keygen -o key.txt              # prints the public key to stderr
-age1pq keygen -y key.txt              # prints the public key again
-age1pq -r age1pq1... -o file.age file # encrypt (or -R recipients.txt, or -i key.txt)
-age1pq -a -r age1pq1... file > file.age.txt   # ASCII armored output
-age1pq -d -i key.txt -o file file.age # decrypt (armor is detected automatically)
+To try a round trip, start with a file named `file` in a new directory.
+
+```sh
+age1pq keygen -o key.txt
+age1pq keygen -y -o recipients.txt key.txt
+age1pq -R recipients.txt -o file.age file
+age1pq -d -i key.txt -o restored file.age
 ```
 
-The flags `-e`, `-d`, `-r`, `-R`, `-i`, `-o` and `-a` mean the same as in
-`age`. Encryption accepts only post-quantum recipients. Decryption also accepts
-classic `AGE-SECRET-KEY-1…` keys, so older files can still be read.
-Passphrases, SSH keys and plugins are not supported; use `age` for those.
-When decryption fails, a file given with `-o` is removed, but anything already
-written to standard output cannot be taken back.
+You can also pass a public key directly with `-r age1pq1...`, or encrypt to
+your own key with `-e -i key.txt`. Add `-a` to produce ASCII armor. Decryption
+detects armor automatically.
+
+Use a **new file** for every `-o` output. age1pq refuses to overwrite an
+existing file, including the input or a key. Shell redirection (`>`) can
+truncate a file before age1pq starts. On Unix, age1pq requests mode `0600`
+(owner read/write) for new secret keys and decrypted files.
+
+With `-i`, specify `-e` to encrypt or `-d` to decrypt. Only one input can
+come from standard input. If you use `-R -` or `-i -`, supply the data in a
+named file. Passphrases, SSH keys and plugins require the official `age` tool.
+
+Check the exit status before using the result. With `-o`, age1pq streams to
+the new file and tries to remove it on failure. When decrypting to standard
+output, it verifies the entire input first, saving a temporary copy of the
+ciphertext for a second pass. This requires temporary space about the size
+of the input. A write error can still interrupt the output.
+
+### Keeping files recoverable
+
+Check the recipient's public key before encrypting. For your own backups,
+decrypt to a new file and compare it with the original before removing the
+original. Keep the secret key safe for as long as you need the encrypted files.
+Anyone with the public key can encrypt to it. If you need to verify the
+[sender's identity](https://words.filippo.io/age-authentication/), use a
+separate signature or an authenticated channel.
+
+Encryption accepts only post-quantum recipients. You can still decrypt older
+files with classic `AGE-SECRET-KEY-1…` keys. For long-term storage, follow
+[age's migration guidance](https://age-encryption.org/pq-warning) and
+re-encrypt those files to a new post-quantum key.
 
 ### Install
 
@@ -58,9 +85,17 @@ browser is blocked the first time; download it with `curl`, or run
 
 The web page (in Japanese) is published at <https://imoz.jp/age1pq/> and
 attached to each release as `age1pq-VERSION.html`. It can generate keys, and
-encrypt and decrypt files and text. Files are processed in a streaming fashion, so large
-files work; in Chrome and Edge the result is written directly to a file you
-choose, elsewhere it is offered as a download.
+encrypt and decrypt files and text. Chrome and Edge can stream the result
+directly to a file you choose. Other browsers offer a download.
+
+When you generate another key, the page updates the automatically filled
+recipient and keeps recipients you entered yourself. Save the previous
+secret key first if you still need it.
+
+Some browsers temporarily store the result in the site's private file
+system (OPFS) so you can download it again. This can include decrypted
+files. After saving the download, use the page's delete button to remove
+the temporary copy. Closing the tab alone may leave it on disk.
 
 The page sets a Content-Security-Policy that forbids all network requests
 (`connect-src 'none'`), and loads nothing from other sites.
