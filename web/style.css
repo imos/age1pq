@@ -43,6 +43,8 @@ button:disabled { opacity: .45; cursor: default; }
 progress { display: block; width: 100%; height: 6px; margin: 12px 0 0; accent-color: var(--accent); }
 .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .msg a { margin-left: 4px; }
+#temp { margin: 8px 0; }
+#temp-delete { margin-top: 8px; }
 .err { color: var(--err); }
 .ok { color: var(--ok); }
 .help { border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin: 32px 0 16px; font-size: 14px; }

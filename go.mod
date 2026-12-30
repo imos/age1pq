@@ -2,7 +2,7 @@ module github.com/imos/age1pq
 
 go 1.26.0
 
-toolchain go1.26.5
+toolchain go1.26.12
 
 require (
 	c2sp.org/CCTV/age v0.0.0-20260829155415-4448f2097b2d

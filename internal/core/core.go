@@ -61,26 +61,16 @@ func ParseRecipients(r io.Reader) ([]age.Recipient, error) {
 // ParseRecipientStrings parses recipients given one by one (e.g. -r flags).
 func ParseRecipientStrings(rs []string) ([]age.Recipient, error) {
 	var out []age.Recipient
-	for _, s := range rs {
+	for i, s := range rs {
 		s = strings.TrimSpace(s)
-		if strings.ContainsAny(s, "\n#") || s == "" {
-			return nil, fmt.Errorf("invalid recipient %q", s)
-		}
 		r, err := age.ParsePostQuantumRecipients(strings.NewReader(s))
-		if err != nil {
-			return nil, fmt.Errorf("invalid recipient %q: %v", s, unwrapLine(err))
+		if err != nil || strings.ContainsAny(s, "\n#") {
+			// The value (and potentially a parser error) may contain a secret key.
+			return nil, fmt.Errorf("invalid recipient #%d: expected one age1pq1... public key", i+1)
 		}
 		out = append(out, r...)
 	}
 	return out, nil
-}
-
-func unwrapLine(err error) error {
-	msg := err.Error()
-	if rest, ok := strings.CutPrefix(msg, "error at line 1: "); ok {
-		return errors.New(rest)
-	}
-	return err
 }
 
 // RecipientsOf returns the recipient strings for the identities in an

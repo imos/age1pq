@@ -15,6 +15,11 @@
 <p class="lead">量子計算機への備えのある<a href="https://age-encryption.org/" target="_blank" rel="noopener noreferrer">age</a>の鍵（ML-KEM-768 + X25519）で、ファイルや文章を暗号化・復号します。</p>
 <p class="safe">このページは、鍵もファイルも外へ送信しません。通信そのものを禁じています。保存して、手元で開いて使うこともできます。</p>
 <p id="status" role="status">読み込み中…</p>
+<div id="temp" hidden>
+<p class="msg" id="temp-info" role="status" hidden></p>
+<p id="temp-error" class="msg err" role="alert" hidden>一時ファイルの削除に失敗しました。ブラウザー内（OPFS）に平文が残っている可能性があります。もう一度削除してください。</p>
+<button type="button" class="sub" id="temp-delete" disabled>一時ファイルを削除</button>
+</div>
 </header>
 
 <section class="card">
@@ -26,6 +31,7 @@
 <label>秘密鍵のファイル（復号に要ります。なくさないよう、安全に保管してください）
 <textarea id="keygen-secret" rows="5" readonly></textarea></label>
 <button type="button" class="sub" id="keygen-save">秘密鍵をファイルに保存</button>
+<p class="msg" id="kept-recipients" hidden>入力済みの宛先はそのままです。自分宛てに暗号化するときは、新しい公開鍵を宛先に入れてください。</p>
 </div>
 </section>
 
@@ -42,12 +48,13 @@
 <div id="enc-text-box" hidden><textarea id="enc-text" rows="5" spellcheck="false" placeholder="暗号化する文章"></textarea></div>
 <button type="button" id="enc-go" disabled>暗号化する</button>
 <progress id="enc-progress" max="1" value="0" hidden></progress>
-<p class="msg" id="enc-msg"></p>
+<p class="msg" id="enc-msg" role="status"></p>
 <div id="enc-text-out-box" hidden><textarea id="enc-text-out" rows="8" readonly></textarea></div>
 </section>
 
 <section class="card">
 <h2><span class="num">3</span>復号する</h2>
+<p>復号できても、だれが送ったかは分かりません。必要なときは、別の方法で送信者を確かめてください。</p>
 <label>秘密鍵（<code>AGE-SECRET-KEY-PQ-1…</code>）
 <textarea id="dec-identities" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
 <label class="file">秘密鍵のファイルから読み込む：<input type="file" id="dec-identity-file"></label>
@@ -59,7 +66,7 @@
 <div id="dec-text-box" hidden><textarea id="dec-text" rows="5" spellcheck="false" placeholder="-----BEGIN AGE ENCRYPTED FILE-----"></textarea></div>
 <button type="button" id="dec-go" disabled>復号する</button>
 <progress id="dec-progress" max="1" value="0" hidden></progress>
-<p class="msg" id="dec-msg"></p>
+<p class="msg" id="dec-msg" role="status"></p>
 <div id="dec-text-out-box" hidden><textarea id="dec-text-out" rows="8" readonly></textarea></div>
 </section>
 
@@ -75,6 +82,7 @@
 <li>作ったファイルは、ふつうのageのファイルです。<code>age</code> v1.4.0以降と<code>rage</code> v0.13.0以降でも開けます。逆に、それらで作ったファイルもここで開けます。</li>
 <li>大きなファイルも、少しずつ読み書きして処理します。ChromeとEdgeでは保存先を先に選び、そこへ直接書き出します。ほかのブラウザーでは、終わったあとにダウンロードとして保存します。1GiBを超えるファイルは、<a href="https://github.com/imos/age1pq" target="_blank" rel="noopener noreferrer">コマンドライン版</a>が確実です。</li>
 <li>秘密鍵をなくすと、暗号化したファイルは二度と開けません。</li>
+<li>従来のX25519鍵（<code>AGE-SECRET-KEY-1…</code>）で暗号化したファイルも開けます。長く保管する場合は、新しい鍵で暗号化し直し、復号できることを確かめてください。</li>
 <li>このページは1つのHTMLファイルで、外のものを何も読み込みません。保存すれば、ネットにつながっていなくても使えます。</li>
 </ul>
 </section>
