@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +47,7 @@ func tryRun(stdin []byte, name string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%v: %s", err, stderr.String())
+		return stdout.Bytes(), fmt.Errorf("%v: %s", err, stderr.String())
 	}
 	return stdout.Bytes(), nil
 }
@@ -57,6 +59,15 @@ func writeFile(t *testing.T, dir, name string, data []byte) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func TestCLI(t *testing.T) {
@@ -98,10 +109,98 @@ func TestCLI(t *testing.T) {
 		}
 	}
 
-	// Failures must not leave a partial output file behind.
 	other := filepath.Join(dir, "other.txt")
 	runOK(t, nil, bin, "keygen", "-o", other)
 	enc := runOK(t, plain, bin, "-r", recipient)
+	ciphertext := writeFile(t, dir, "ciphertext", enc)
+	t.Run("existing files", func(t *testing.T) {
+		check := func(path string, args ...string) {
+			t.Helper()
+			before := readFile(t, path)
+			_, err := tryRun(nil, bin, append(args, "-o", path)...)
+			if err == nil || !strings.Contains(err.Error(), "failed to create output file") {
+				t.Errorf("expected refusal to overwrite %s, got %v", path, err)
+			}
+			if !bytes.Equal(readFile(t, path), before) {
+				t.Fatalf("changed %s", path)
+			}
+		}
+		check(in, "-r", recipient, in)
+		check(ciphertext, "-d", "-i", key, ciphertext)
+		check(in, "-d", "-i", other, ciphertext)
+		check(key, "keygen", "-y", key)
+		check(key, "-e", "-i", key, in)
+		check(rfile, "-R", rfile, in)
+		link := filepath.Join(dir, "hardlink")
+		if err := os.Link(in, link); err != nil {
+			t.Fatal(err)
+		}
+		check(link, "-r", recipient, in)
+		if runtime.GOOS != "windows" {
+			link := filepath.Join(dir, "symlink")
+			if err := os.Symlink(in, link); err != nil {
+				t.Fatal(err)
+			}
+			check(link, "-r", recipient, in)
+		}
+	})
+	t.Run("private files", func(t *testing.T) {
+		restored := filepath.Join(dir, "restored")
+		runOK(t, nil, bin, "-d", "-i", key, "-o", restored, ciphertext)
+		if !bytes.Equal(readFile(t, restored), plain) {
+			t.Fatal("plaintext mismatch")
+		}
+		if runtime.GOOS != "windows" {
+			for _, path := range []string{key, restored} {
+				fi, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := fi.Mode().Perm(); got != 0o600 {
+					t.Errorf("%s: mode %o, want 600", path, got)
+				}
+			}
+		}
+	})
+	t.Run("input selection", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"-R", "-"}, {"-R", "-", "-"}, {"-e", "-i", "-"}, {"-d", "-i", "-", "-"},
+			{"-R", "-", "-R", "-", in}, {"-e", "-R", "-", "-i", "-", in},
+			{"-d", "--identity=-", "-i", "-", ciphertext},
+		} {
+			if _, err := tryRun(nil, bin, args...); err == nil || !strings.Contains(err.Error(), "standard input") {
+				t.Errorf("%v: expected duplicate standard input error, got %v", args, err)
+			}
+		}
+		if _, err := tryRun(plain, bin, "-i", key); err == nil || !strings.Contains(err.Error(), "requires -e") {
+			t.Errorf("expected missing mode error, got %v", err)
+		}
+		fromStdin := runOK(t, readFile(t, rfile), bin, "-R", "-", in)
+		got := runOK(t, readFile(t, key), bin, "-d", "-i", "-", writeFile(t, dir, "fromStdin", fromStdin))
+		if !bytes.Equal(got, plain) {
+			t.Fatal("plaintext mismatch using keys on standard input")
+		}
+	})
+	t.Run("recipient errors", func(t *testing.T) {
+		for _, value := range []string{"AGE-SECRET-KEY-PQ-1SENTINEL", "age1pq1SENTINEL", "#SENTINEL", recipient + "\n#SENTINEL"} {
+			_, err := tryRun(nil, bin, "-r", recipient, "--recipient="+value)
+			if err == nil || !strings.Contains(err.Error(), "-r: invalid recipient #2") || strings.Contains(err.Error(), "SENTINEL") {
+				t.Errorf("expected a redacted error for the second recipient, got %v", err)
+			}
+		}
+	})
+	t.Run("temporary file unavailable", func(t *testing.T) {
+		// Point the temporary directory at a regular file.
+		for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(name, in)
+		}
+		got, err := tryRun(enc, bin, "-d", "-i", key)
+		if err == nil || !strings.Contains(err.Error(), "temporary file") || len(got) != 0 {
+			t.Errorf("expected a temporary file error without plaintext, got %d bytes and %v", len(got), err)
+		}
+	})
+
+	// Failures must not leave a partial output file behind.
 	out := filepath.Join(dir, "should-not-exist")
 	if _, err := tryRun(enc, bin, "-d", "-i", other, "-o", out); err == nil {
 		t.Error("decrypted with the wrong key")
@@ -110,6 +209,9 @@ func TestCLI(t *testing.T) {
 		t.Error("output file left behind after a failure")
 	}
 	enc[len(enc)-1] ^= 1
+	if got, err := tryRun(enc, bin, "-d", "-i", key); err == nil || len(got) != 0 {
+		t.Errorf("corrupt input: got %d bytes on stdout and error %v", len(got), err)
+	}
 	if _, err := tryRun(enc, bin, "-d", "-i", key, "-o", out); err == nil {
 		t.Error("decrypted a corrupted file")
 	}
@@ -125,5 +227,62 @@ func TestCLI(t *testing.T) {
 		if _, err := tryRun(plain, bin, args...); err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
+	}
+}
+
+func TestTruncatedInput(t *testing.T) {
+	bin := buildCLI(t)
+	dir := t.TempDir()
+	key := filepath.Join(dir, "key")
+	runOK(t, nil, bin, "keygen", "-o", key)
+	// Exceed the output buffer so dropping only its unflushed tail can't pass.
+	plain := make([]byte, 2<<20)
+	rand.Read(plain)
+	spool := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, spool)
+	}
+	for _, args := range [][]string{{"-e", "-i", key}, {"-e", "-a", "-i", key}} {
+		enc := runOK(t, plain, bin, args...)
+		if got := runOK(t, enc, bin, "-d", "-i", key); !bytes.Equal(got, plain) {
+			t.Fatal("plaintext mismatch")
+		}
+		truncated := enc[:len(enc)-8]
+		path := writeFile(t, dir, "truncated", truncated)
+		out := filepath.Join(dir, "partial")
+		for _, args := range [][]string{{}, {"-o", "-", path}, {"-o", out, path}} {
+			got, err := tryRun(truncated, bin, append([]string{"-d", "-i", key}, args...)...)
+			if err == nil || len(got) != 0 {
+				t.Errorf("truncated input: got %d bytes on stdout and error %v", len(got), err)
+			}
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("partial file left behind: %v", err)
+			}
+		}
+		if files, err := os.ReadDir(spool); err != nil || len(files) != 0 {
+			t.Fatalf("temporary directory: %v, %v", files, err)
+		}
+	}
+}
+
+func TestOutputReplacedOnFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot rename an open file on Windows")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "result")
+	failure := errors.New("write failed")
+	err := withOutput(path, 0o600, func(io.Writer) error {
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, dir, "result", []byte("replacement"))
+		return failure
+	})
+	if !errors.Is(err, failure) || !strings.Contains(err.Error(), path) {
+		t.Errorf("expected both the write error and the cleanup path, got %v", err)
+	}
+	if string(readFile(t, path)) != "replacement" {
+		t.Error("replacement file changed")
 	}
 }

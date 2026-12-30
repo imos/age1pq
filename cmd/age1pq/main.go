@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 
@@ -20,23 +21,28 @@ import (
 var version = ""
 
 const usage = `Usage:
-    age1pq [-e] [-a] [-o OUTPUT] (-r RECIPIENT | -R PATH | -i PATH)... [INPUT]
+    age1pq [-e] [-a] [-o OUTPUT] (-r RECIPIENT | -R PATH)... [INPUT]
+    age1pq -e [-a] [-o OUTPUT] (-r RECIPIENT | -R PATH | -i PATH)... [INPUT]
     age1pq -d [-o OUTPUT] -i PATH... [INPUT]
     age1pq keygen [-o OUTPUT]
     age1pq keygen -y [-o OUTPUT] [INPUT]
     age1pq version
 
 Options:
-    -e, --encrypt               Encrypt the input to the output. Default if omitted.
+    -e, --encrypt               Encrypt the input. Default unless -i is used.
     -d, --decrypt               Decrypt the input to the output.
-    -o, --output OUTPUT         Write the result to the file at path OUTPUT.
+    -o, --output OUTPUT         Write the result to a new file at path OUTPUT.
     -a, --armor                 Encrypt to a PEM encoded format.
     -r, --recipient RECIPIENT   Encrypt to the specified age1pq1... RECIPIENT. Can be repeated.
     -R, --recipients-file PATH  Encrypt to the recipients listed at PATH. Can be repeated.
-    -i, --identity PATH         Use the identity file at PATH. Can be repeated.
+    -i, --identity PATH         Use the identity file at PATH. Requires -e or -d. Can be repeated.
 
 INPUT defaults to standard input, and OUTPUT defaults to standard output.
-If OUTPUT exists, it will be overwritten. "-" means standard input or output.
+"-" means standard input or output. Only one of INPUT, -R or -i may read
+standard input, and only once. Existing output files are never overwritten
+by -o. On Unix, decrypted files and secret keys are created with mode 0600.
+Decryption to standard output uses a temporary copy of the ciphertext to
+verify the entire input before releasing any plaintext.
 
 Only post-quantum hybrid recipients (age1pq1...) are accepted for
 encryption. Identity files may contain AGE-SECRET-KEY-PQ-1... keys and, for
@@ -176,6 +182,20 @@ func run(args []string) error {
 	if o.encrypt && o.decrypt {
 		return errors.New("-e/--encrypt can't be used with -d/--decrypt")
 	}
+	if len(o.idFiles) > 0 && !o.encrypt && !o.decrypt {
+		return errors.New("-i/--identity requires -e/--encrypt or -d/--decrypt")
+	}
+	stdinUsed := len(o.inputs) == 0 || o.inputs[0] == "-"
+	for _, paths := range [][]string{o.recipientFiles, o.idFiles} {
+		for _, path := range paths {
+			if path == "-" {
+				if stdinUsed {
+					return errors.New("standard input can't be used more than once (INPUT defaults to standard input)")
+				}
+				stdinUsed = true
+			}
+		}
+	}
 	if o.decrypt {
 		return runDecrypt(o)
 	}
@@ -186,7 +206,7 @@ func runEncrypt(o *options) error {
 	var recipients []age.Recipient
 	rs, err := core.ParseRecipientStrings(o.recipients)
 	if err != nil {
-		return err
+		return fmt.Errorf("-r: %w", err)
 	}
 	recipients = append(recipients, rs...)
 	for _, path := range o.recipientFiles {
@@ -218,19 +238,17 @@ func runEncrypt(o *options) error {
 		recipients = append(recipients, rs...)
 	}
 	if len(recipients) == 0 {
-		return errors.New("missing recipients: use -r, -R, or -i (see age1pq --help)")
+		return errors.New("missing recipients: use -r, -R, or -e -i (see age1pq --help)")
 	}
 	in, err := openInputArg(o.inputs)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	if o.output == "" || o.output == "-" {
-		if !o.armor && isTerminal(os.Stdout) {
-			return errors.New("refusing to write binary output to a terminal: use -a or -o")
-		}
+	if toStdout(o.output) && !o.armor && isTerminal(os.Stdout) {
+		return errors.New("refusing to write binary output to a terminal: use -a or -o")
 	}
-	return withOutput(o.output, func(w io.Writer) error {
+	return withOutput(o.output, 0o666, func(w io.Writer) error {
 		return core.Encrypt(w, in, recipients, o.armor)
 	})
 }
@@ -263,9 +281,39 @@ func runDecrypt(o *options) error {
 		return err
 	}
 	defer in.Close()
-	return withOutput(o.output, func(w io.Writer) error {
+	return withOutput(o.output, 0o600, func(w io.Writer) error {
+		if toStdout(o.output) {
+			return decryptToStdout(w, in, ids)
+		}
 		return core.Decrypt(w, in, ids)
 	})
+}
+
+// A pipe can't take back plaintext if a later chunk fails verification.
+// Keep only ciphertext on disk, even for non-seekable or changing inputs.
+// Tee during verification so a wrong key still fails at the header.
+func decryptToStdout(dst io.Writer, src io.Reader, ids []age.Identity) (err error) {
+	tmp, err := os.CreateTemp("", "age1pq-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temporary file for ciphertext: %w", err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows doesn't allow removing the file until it's closed.
+		defer func() { err = errors.Join(err, tmp.Close(), os.Remove(tmp.Name())) }()
+	} else {
+		// Unlink now so even an interrupted pipeline leaves no file behind.
+		if err := os.Remove(tmp.Name()); err != nil {
+			return errors.Join(err, tmp.Close())
+		}
+		defer func() { err = errors.Join(err, tmp.Close()) }()
+	}
+	if err := core.Decrypt(io.Discard, io.TeeReader(src, tmp), ids); err != nil {
+		return err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return core.Decrypt(dst, tmp, ids)
 }
 
 func runKeygen(args []string) error {
@@ -287,7 +335,7 @@ func runKeygen(args []string) error {
 		if err != nil {
 			return err
 		}
-		return withOutput(o.output, func(w io.Writer) error {
+		return withOutput(o.output, 0o666, func(w io.Writer) error {
 			_, err := io.WriteString(w, strings.Join(rs, "\n")+"\n")
 			return err
 		})
@@ -299,26 +347,16 @@ func runKeygen(args []string) error {
 	if err != nil {
 		return err
 	}
-	if o.output != "" && o.output != "-" {
-		f, err := os.OpenFile(o.output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return fmt.Errorf("failed to create output file: %v", err)
-		}
-		if _, err := io.WriteString(f, k.File()); err != nil {
-			f.Close()
-			return err
-		}
-		if err := f.Close(); err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "Public key: %s\n", k.Recipient)
-		return nil
+	if err := withOutput(o.output, 0o600, func(w io.Writer) error {
+		_, err := io.WriteString(w, k.File())
+		return err
+	}); err != nil {
+		return err
 	}
-	if !isTerminal(os.Stdout) {
+	if !toStdout(o.output) || !isTerminal(os.Stdout) {
 		fmt.Fprintf(os.Stderr, "Public key: %s\n", k.Recipient)
 	}
-	_, err = io.WriteString(os.Stdout, k.File())
-	return err
+	return nil
 }
 
 func openInput(path string) (io.ReadCloser, error) {
@@ -339,35 +377,44 @@ func openInputArg(inputs []string) (io.ReadCloser, error) {
 	return openInput(inputs[0])
 }
 
-// withOutput runs f with a buffered writer for path (or standard output).
-// When f fails, a file created for the output is removed, so that a partial
-// result is not left behind.
-func withOutput(path string, f func(io.Writer) error) error {
-	if path == "" || path == "-" {
-		bw := bufio.NewWriterSize(os.Stdout, 1<<20)
-		if err := f(bw); err != nil {
-			bw.Flush()
-			return err
+func toStdout(path string) bool {
+	return path == "" || path == "-"
+}
+
+// withOutput writes to a new file or standard output. Only the file we
+// created may be removed if writing, flushing or closing it fails.
+func withOutput(path string, perm os.FileMode, f func(io.Writer) error) error {
+	file := os.Stdout
+	var err error
+	if !toStdout(path) {
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if err != nil {
+			return fmt.Errorf("failed to create output file: %w", err)
 		}
-		return bw.Flush()
-	}
-	file, err := os.Create(path)
-	if err != nil {
-		return fmt.Errorf("failed to create output file: %v", err)
 	}
 	bw := bufio.NewWriterSize(file, 1<<20)
 	err = f(bw)
 	if err == nil {
 		err = bw.Flush()
 	}
-	if cerr := file.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(path)
+	if file == os.Stdout {
 		return err
 	}
-	return nil
+	created, statErr := file.Stat()
+	if err = errors.Join(err, file.Close()); err == nil {
+		return nil
+	}
+	if statErr != nil {
+		return errors.Join(err, statErr)
+	}
+	current, statErr := os.Lstat(path)
+	if statErr != nil {
+		return errors.Join(err, statErr)
+	}
+	if !os.SameFile(created, current) {
+		return errors.Join(err, fmt.Errorf("refusing to remove replaced output file %q", path))
+	}
+	return errors.Join(err, os.Remove(path))
 }
 
 func isTerminal(f *os.File) bool {
